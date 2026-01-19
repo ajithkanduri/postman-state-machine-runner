@@ -1,0 +1,1066 @@
+{
+  "info": {
+    "_postman_id": "4d6abed1-5ca4-4b33-b271-154976414ee6",
+    "name": "Postman Tests V1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "48822668"
+  },
+  "item": [
+    {
+      "name": "Run Workflow",
+      "item": [
+        {
+          "name": "Initialize Scripts",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Define centralized chaining script",
+                  "const chainingScript = `",
+                  "(function() {",
+                  "    // --- LOGIC RE-ORDERED ---",
+                  "    ",
+                  "    // 1. Check if a workflow is CURRENTLY in progress",
+                  "    const currentWorkflowJson = pm.collectionVariables.get('current_workflow_blocks');",
+                  "    ",
+                  "    if (currentWorkflowJson) {",
+                  "        // --- SCENARIO A: We are IN a workflow ---",
+                  "        const currentBlocks = JSON.parse(currentWorkflowJson);",
+                  "        ",
+                  "        if (currentBlocks.length === 0) {",
+                  "            // A1. Current workflow just finished.",
+                  "            // Clear it, then re-run this script to check the main queue.",
+                  "            console.log('Workflow finished. Checking for next workflow...');",
+                  "            pm.collectionVariables.unset('current_workflow_blocks');",
+                  "            try {",
+                  "                eval(pm.collectionVariables.get('chaining_script'));",
+                  "            } catch (e) {",
+                  "                console.error(\"❌ CRITICAL ERROR in chaining_script (recursive):\", e.message);",
+                  "                eval(pm.collectionVariables.get('cleanup_script'));",
+                  "            }",
+                  "            return;",
+                  "        } else {",
+                  "            // A2. Current workflow has more blocks. Get the next one.",
+                  "            const nextBlock = currentBlocks.shift();",
+                  "            pm.collectionVariables.set('current_workflow_blocks', JSON.stringify(currentBlocks));",
+                  "            pm.collectionVariables.set('current_block_params', JSON.stringify(nextBlock.parameters || {}));",
+                  "            ",
+                  "            console.log(\\` Next: \\${nextBlock.name} (Blocks: \\${currentBlocks.length} remaining)\\`);",
+                  "            pm.execution.setNextRequest(nextBlock.name);",
+                  "            return;",
+                  "        }",
+                  "    }",
+                  "",
+                  "    // 2. No workflow is in progress. Check the main queue.",
+                  "    // --- SCENARIO B: We need to START a new workflow (or we are done) ---",
+                  "    ",
+                  "    const workflowQueueJson = pm.collectionVariables.get('workflow_queue');",
+                  "    ",
+                  "    if (!workflowQueueJson) {",
+                  "        // B1. Queue doesn't exist. We are all done.",
+                  "        console.log('All workflows completed - no more workflows');",
+                  "        try {",
+                  "            eval(pm.collectionVariables.get('cleanup_script'));",
+                  "        } catch (e) {",
+                  "            console.error(\"❌ CRITICAL ERROR in cleanup_script:\", e.message);",
+                  "            pm.execution.setNextRequest(null);",
+                  "        }",
+                  "        return;",
+                  "    }",
+                  "    ",
+                  "    const workflowQueue = JSON.parse(workflowQueueJson);",
+                  "    ",
+                  "    if (workflowQueue.length === 0) {",
+                  "        // B2. Queue is empty. We are all done.",
+                  "        console.log('All workflows completed - queue empty');",
+                  "        try {",
+                  "            eval(pm.collectionVariables.get('cleanup_script'));",
+                  "        } catch (e) {",
+                  "            console.error(\"❌ CRITICAL ERROR in cleanup_script:\", e.message);",
+                  "            pm.execution.setNextRequest(null);",
+                  "        }",
+                  "        return;",
+                  "    }",
+                  "    ",
+                  "    // B3. Queue has items. Start the next workflow.",
+                  "    const nextWorkflow = workflowQueue.shift();",
+                  "    // **IMPORTANT: Save the queue AFTER popping**",
+                  "    pm.collectionVariables.set('workflow_queue', JSON.stringify(workflowQueue)); ",
+                  "    ",
+                  "    console.log(\\` Starting workflow: \\${nextWorkflow.name} (Queue: \\${workflowQueue.length} workflows remaining)\\`);",
+                  "    ",
+                  "    const blocks = nextWorkflow.building_blocks;",
+                  "    ",
+                  "    if (blocks.length > 0) {",
+                  "        // B3a. Workflow has blocks. Set up the first block.",
+                  "        const firstBlock = blocks.shift();",
+                  "        // **IMPORTANT: Save the REMAINING blocks for the new workflow**",
+                  "        pm.collectionVariables.set('current_workflow_blocks', JSON.stringify(blocks)); ",
+                  "        pm.collectionVariables.set('current_block_params', JSON.stringify(firstBlock.parameters || {}));",
+                  "        ",
+                  "        console.log(\\` Next: \\${firstBlock.name} (Blocks: \\${blocks.length} remaining)\\`);",
+                  "        pm.execution.setNextRequest(firstBlock.name);",
+                  "    } else {",
+                  "        // B3b. Workflow is empty. Skip to the next one.",
+                  "        console.log(\\`Workflow \\${nextWorkflow.name} is empty. Skipping...\\`);",
+                  "        // We don't need to unset 'current_workflow_blocks' because it was never set.",
+                  "        try {",
+                  "            eval(pm.collectionVariables.get('chaining_script'));",
+                  "        } catch (e) {",
+                  "            console.error(\"❌ CRITICAL ERROR in chaining_script (empty workflow):\", e.message);",
+                  "            eval(pm.collectionVariables.get('cleanup_script'));",
+                  "        }",
+                  "    }",
+                  "})();",
+                  "`;",
+                  "",
+                  "// Define cleanup script",
+                  "const cleanupScript = `",
+                  "    console.log('Cleaning up workflow variables...');",
+                  "    pm.collectionVariables.unset('workflow_queue');",
+                  "    pm.collectionVariables.unset('current_workflow_blocks');",
+                  "    pm.collectionVariables.unset('workflow_run_in_progress');",
+                  "    pm.collectionVariables.unset('current_block_params');",
+                  "    console.log('Cleanup completed');",
+                  "    pm.execution.setNextRequest(null);",
+                  "`;",
+                  "",
+                  "// Store scripts in collection variables",
+                  "pm.collectionVariables.set('chaining_script', chainingScript);",
+                  "pm.collectionVariables.set('cleanup_script', cleanupScript);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/get",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "get"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Initialize Default Workflows",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Define a generic E-commerce Workflow",
+                  "const ecommerceWorkflows = [",
+                  "    {",
+                  "        \"name\": \"Setup: Inventory & Customers\",",
+                  "        \"building_blocks\": [",
+                  "            {",
+                  "                \"name\": \"Create Category\",",
+                  "                \"parameters\": { \"idx\": 1 } // Saves to category_id_1",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Create Product\",",
+                  "                \"parameters\": { \"idx\": 1, \"category_id_idx\": 1 } // Links to category_id_1",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Create Product\",",
+                  "                \"parameters\": { \"idx\": 2, \"category_id_idx\": 1 } // Links to category_id_1",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Register Account\",",
+                  "                \"parameters\": { \"idx\": 1 } // Saves to user_id_1",
+                  "            }",
+                  "        ]",
+                  "    },",
+                  "    {",
+                  "        \"name\": \"Scenario: Happy Path Purchase\",",
+                  "        \"building_blocks\": [",
+                  "            {",
+                  "                \"name\": \"Create Empty Cart\",",
+                  "                \"parameters\": { \"idx\": 1, \"user_id_idx\": 1 } // Links to user_id_1",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Add Items to Cart\",",
+                  "                \"parameters\": { ",
+                  "                    \"order_id_idx\": 1, ",
+                  "                    \"product_id_idxs\": [1, 2] // Demonstrates bulk lookup of product_id_1 and 2",
+                  "                }",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Checkout And Pay\",",
+                  "                \"parameters\": { \"idx\": 1 } // Processes payment for order_id_1",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Verify Order Status\",",
+                  "                \"parameters\": { \"idx\": 1, \"expected_status\": \"PAID\" }",
+                  "            }",
+                  "        ]",
+                  "    },",
+                  "    {",
+                  "        \"name\": \"Cleanup: Tear Down Test Data\",",
+                  "        \"building_blocks\": [",
+                  "            {",
+                  "                \"name\": \"Delete Product\",",
+                  "                \"parameters\": { \"idx\": 1 }",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Delete Product\",",
+                  "                \"parameters\": { \"idx\": 2 }",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Delete Category\",",
+                  "                \"parameters\": { \"idx\": 1 }",
+                  "            },",
+                  "            {",
+                  "                \"name\": \"Delete Account\",",
+                  "                \"parameters\": { \"idx\": 1 }",
+                  "            }",
+                  "        ]",
+                  "    }",
+                  "];",
+                  "",
+                  "pm.collectionVariables.set('default_workflows', JSON.stringify(ecommerceWorkflows));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/get",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "get"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Execute Workflow",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Check if workflow is already running",
+                  "if (pm.collectionVariables.get('workflow_run_in_progress') === 'true') {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error(`ERROR: Another workflow is already running. Please wait for it to complete.`);",
+                  "}",
+                  "",
+                  "// Check if scripts are loaded",
+                  "if (!pm.collectionVariables.get('chaining_script') || !pm.collectionVariables.get('cleanup_script')) {",
+                  "    throw new Error(`ERROR: Scripts not initialized. Please run the 'Initialize Scripts' request first.`);",
+                  "}",
+                  "",
+                  "console.log('Cleaning up workflow variables before new workflow execution');",
+                  "try {",
+                  "    eval(pm.collectionVariables.get('cleanup_script'));",
+                  "} catch (e) {",
+                  "    throw new Error(`ERROR: Cleanup script failed. ${e}`);",
+                  "}",
+                  "",
+                  "// Set workflow as running",
+                  "pm.collectionVariables.set('workflow_run_in_progress', 'true');",
+                  "",
+                  "console.log('Pre-request setup completed. Ready for health check and workflow execution.');"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Health check validation",
+                  "if (pm.response.code !== 200) {",
+                  "    console.error(`❌ CRITICAL ERROR: Health check failed with status ${pm.response.code}`);",
+                  "    console.error('Response:', pm.response.text());",
+                  "    try {",
+                  "        eval(pm.collectionVariables.get('cleanup_script'));",
+                  "    } catch (cleanupError) {",
+                  "        console.error('CRITICAL ERROR: Cleanup script failed:', cleanupError.message);",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "    return;",
+                  "}",
+                  "",
+                  "console.log('✅ Health check passed. Parsing workflows...');",
+                  "",
+                  "// Get and parse request body",
+                  "let workflowsToRun = [];",
+                  "",
+                  "try {",
+                  "    // 1. Attempt to read from Data File (pm.iterationData)",
+                  "    const fileWorkflows = pm.iterationData.get(\"workflows\");",
+                  "    if (fileWorkflows && Array.isArray(fileWorkflows)) {",
+                  "        console.log('📂 Custom workflows detected from Data File');",
+                  "        workflowsToRun = fileWorkflows;",
+                  "    } ",
+                  "    // 2. Fallback to Default Workflows",
+                  "    else {",
+                  "        console.log('No valid workflows found in Data File. Using default workflows.');",
+                  "        ",
+                  "        const defaultWorkflowsJson = pm.collectionVariables.get('default_workflows');    ",
+                  "        workflowsToRun = JSON.parse(defaultWorkflowsJson);",
+                  "    }",
+                  "",
+                  "} catch (parseError) {",
+                  "    console.error('ERROR during workflow parsing:', parseError.message);",
+                  "    // Run Cleanup Script",
+                  "    try {",
+                  "        eval(pm.collectionVariables.get('cleanup_script'));",
+                  "    } catch (cleanupError) {",
+                  "        console.error('❌ CRITICAL ERROR: Cleanup script failed:', cleanupError.message);",
+                  "    }",
+                  "    // Stop execution",
+                  "    pm.execution.setNextRequest(null);",
+                  "    return;",
+                  "}",
+                  "",
+                  "console.log(`Total workflows to execute: ${workflowsToRun.length}`);",
+                  "workflowsToRun.forEach((workflow, index) => {",
+                  "    console.log(`  ${index + 1}. ${workflow.name} (${workflow.building_blocks.length} blocks)`);",
+                  "});",
+                  "",
+                  "// Initialize workflow queue",
+                  "pm.collectionVariables.set('workflow_queue', JSON.stringify(workflowsToRun));",
+                  "",
+                  "// Start first workflow execution",
+                  "try {",
+                  "    eval(pm.collectionVariables.get('chaining_script'));",
+                  "} catch (e) {",
+                  "    console.error('❌ CRITICAL ERROR in chaining_script:', e.message);",
+                  "    try {",
+                  "        eval(pm.collectionVariables.get('cleanup_script'));",
+                  "    } catch (cleanupError) {",
+                  "        console.error('❌ CRITICAL ERROR: Cleanup script failed:', cleanupError.message);",
+                  "        pm.execution.setNextRequest(null);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/get",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "get"
+              ]
+            },
+            "description": "This is the 'Conductor' request. Run this *only* with the Collection Runner.\n\n- **To Run All Defaults:** Run this request with NO data file. The runner will iterate through all `defaultWorkflows` defined in the Pre-request script.\n\n- **To Run Ad-Hoc:** Run this request with a CSV file that has `workflow_name`, `building_blocks`, and `parameters` columns."
+          },
+          "response": []
+        },
+        {
+          "name": "Cleanup Workflow Variables",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Check if scripts are loaded",
+                  "if ( !pm.collectionVariables.get('cleanup_script')) {",
+                  "    throw new Error(`ERROR: Scripts not initialized. Please run the 'Initialize Scripts' request first.`);",
+                  "}",
+                  "",
+                  "console.log('Cleaning up workflow variables before new workflow execution');",
+                  "try {",
+                  "    eval(pm.collectionVariables.get('cleanup_script'));",
+                  "} catch (e) {",
+                  "    throw new Error(`ERROR: Cleanup script failed. ${e}`);",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/get",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "get"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Item",
+      "item": [
+        {
+          "name": "Create Category",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Set a dynamic name for the category",
+                  "pm.environment.set('category_name', `Category-Group-${idx}`);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Simulate receiving a new ID from the API",
+                  "const categoryId = Math.floor(Math.random() * 1000);",
+                  "pm.environment.set(`category_id_${idx}`, categoryId);",
+                  "console.log(`Saved category_id_${idx}: ${categoryId}`);",
+                  "",
+                  "// Continue Workflow",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Product",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Lookup Foreign Key (Category ID) using the idx pattern",
+                  "if (params.category_id_idx) {",
+                  "    const catId = pm.environment.get(`category_id_${params.category_id_idx}`);",
+                  "    pm.environment.set('target_category_id', catId);",
+                  "}",
+                  "",
+                  "pm.environment.set('product_name', `Product-Item-${idx}`);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "const productId = Math.floor(Math.random() * 5000);",
+                  "pm.environment.set(`product_id_${idx}`, productId);",
+                  "console.log(`Saved product_id_${idx}: ${productId}`);",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Product",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const currentBlockParams = pm.collectionVariables.get('current_block_params');",
+                  "",
+                  "if (currentBlockParams) {",
+                  "    const params = JSON.parse(currentBlockParams);",
+                  "    const prodId = pm.environment.get(`product_id_${params.idx}`);",
+                  "    pm.environment.set('delete_target_id', prodId);",
+                  "} else {",
+                  "    console.log('current_block_params not set, skipping delete_target_id assignment');",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Resource deleted\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Optional: Clear the environment variable to keep things tidy",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "pm.environment.unset(`product_id_${params.idx}`);",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/delete",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Category",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const currentBlockParams = pm.collectionVariables.get('current_block_params');",
+                  "",
+                  "if (currentBlockParams) {",
+                  "    const params = JSON.parse(currentBlockParams);",
+                  "    const categoryId = pm.environment.get(`category_id_${params.idx}`);",
+                  "    pm.environment.set('delete_target_id', categoryId);",
+                  "} else {",
+                  "    console.log('current_block_params not set, skipping delete_target_id assignment');",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Resource deleted\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Optional: Clear the environment variable to keep things tidy",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "pm.environment.unset(`category_id_${params.idx}`);",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/delete",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Order",
+      "item": [
+        {
+          "name": "Add Items to Cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "",
+                  "// Resolve the Order ID",
+                  "const orderId = pm.environment.get(`order_id_${params.order_id_idx}`);",
+                  "pm.environment.set('active_order_id', orderId);",
+                  "",
+                  "// Resolve Bulk Product IDs (idxs array pattern)",
+                  "if (params.product_id_idxs) {",
+                  "    const resolvedIds = params.product_id_idxs.map(pIdx => pm.environment.get(`product_id_${pIdx}`));",
+                  "    pm.environment.set('product_ids_to_add', JSON.stringify(resolvedIds));",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Items added successfully\", () => pm.response.to.have.status(200));",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Empty Cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "",
+                  "// Resolve Foreign Key: user_id_idx",
+                  "if (params.user_id_idx) {",
+                  "    const userId = pm.environment.get(`user_id_${params.user_id_idx}`);",
+                  "    pm.environment.set('target_user_id', userId);",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Cart created\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Save the new Order ID to its slot",
+                  "const orderId = \"ORD-\" + Math.floor(Math.random() * 5000);",
+                  "pm.environment.set(`order_id_${idx}`, orderId);",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Checkout And Pay",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "",
+                  "// Resolve the Order ID for the payment call",
+                  "const orderId = pm.environment.get(`order_id_${params.idx}`);",
+                  "pm.environment.set('payment_order_id', orderId);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Payment processed\", () => pm.response.to.have.status(200));",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Order Status",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const orderId = pm.environment.get(`order_id_${params.idx}`);",
+                  "",
+                  "// Construct URL with Query Param",
+                  "pm.request.url.addQueryParams(`orderId=${orderId}`);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const expected = params.expected_status;",
+                  "",
+                  "pm.test(`Order status is ${expected}`, () => {",
+                  "    // In a real scenario, you would parse the response body:",
+                  "    // const actualStatus = pm.response.json().status;",
+                  "    const actualStatus = \"PAID\"; // Mocking the return",
+                  "    pm.expect(actualStatus).to.eql(expected);",
+                  "});",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/get",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "get"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "User",
+      "item": [
+        {
+          "name": "Register Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Prepare data for the request body",
+                  "pm.environment.set('reg_username', `user_test_${idx}`);",
+                  "pm.environment.set('reg_email', `test_${idx}@example.com`);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Registration successful\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "const idx = params.idx || 1;",
+                  "",
+                  "// Simulate receiving a User ID from the response and saving to the slot",
+                  "const userId = \"USR-\" + Math.floor(Math.random() * 10000);",
+                  "pm.environment.set(`user_id_${idx}`, userId);",
+                  "console.log(`Saved user_id_${idx}: ${userId}`);",
+                  "",
+                  "// Essential: Hand back control to the engine",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/post",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "post"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const currentBlockParams = pm.collectionVariables.get('current_block_params');",
+                  "",
+                  "if (currentBlockParams) {",
+                  "    const params = JSON.parse(currentBlockParams);",
+                  "    const userId = pm.environment.get(`user_id_${params.idx}`);",
+                  "    pm.environment.set('delete_target_id', userId);",
+                  "} else {",
+                  "    console.log('current_block_params not set, skipping delete_target_id assignment');",
+                  "}"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Resource deleted\", () => pm.response.to.have.status(200));",
+                  "",
+                  "// Optional: Clear the environment variable to keep things tidy",
+                  "const params = JSON.parse(pm.collectionVariables.get('current_block_params'));",
+                  "pm.environment.unset(`user_id_${params.idx}`);",
+                  "",
+                  "eval(pm.collectionVariables.get('chaining_script'));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "https://postman-echo.com/delete",
+              "protocol": "https",
+              "host": [
+                "postman-echo",
+                "com"
+              ],
+              "path": [
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "localhost"
+    },
+    {
+      "key": "basePort",
+      "value": "8080"
+    },
+    {
+      "key": "current_workflow",
+      "value": ""
+    },
+    {
+      "key": "default_workflows",
+      "value": ""
+    },
+    {
+      "key": "chaining_script",
+      "value": ""
+    },
+    {
+      "key": "cleanup_script",
+      "value": ""
+    }
+  ]
+}
